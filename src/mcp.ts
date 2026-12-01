@@ -4,12 +4,14 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 import { insufficientScope, type OAuthResourceAuth } from '@cloudflare/workers-oauth-provider'
 import * as z from 'zod/v4'
 import { ENDPOINTS, fetchOura, type OuraProps } from './oura'
+import { RADAR_CONFIG, symptomRadar } from './symptom-radar'
 
 export const MCP_SCOPE = 'oura:read'
 
 // Fields holding dense per-interval samples. Dropped unless include_timeseries=true.
 const TIMESERIES_KEYS = new Set([
-  'heart_rate', 'hrv', 'movement_30_sec', 'sleep_phase_5_min', 'met', 'class_5_min', 'motion_count'
+  'heart_rate', 'hrv', 'movement_30_sec', 'sleep_phase_5_min', 'sleep_phase_30_sec', 'app_sleep_phase_5_min',
+  'met', 'class_5_min', 'motion_count'
 ])
 
 // Endpoints combined by get_daily_overview, keyed on each record's "day".
