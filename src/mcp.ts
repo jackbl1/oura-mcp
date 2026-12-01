@@ -98,6 +98,13 @@ async function safely(run: () => Promise<unknown>) {
   }
 }
 
+const todayUtc = () => new Date().toISOString().slice(0, 10)
+const shiftDay = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
 const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD')
 const range = {
   start_date: dateArg.optional().describe('First day, YYYY-MM-DD (inclusive). Default: 7 days before end_date.'),
@@ -197,6 +204,43 @@ function buildServer(props: OuraProps) {
     },
     async ({ start_date, end_date }) =>
       safely(async () => stripTimeseries(await fetchOura(props, 'sleep', start_date, end_date)))
+  )
+
+  server.registerTool(
+    'get_symptom_radar',
+    {
+      description:
+        "Estimate of Oura's Symptom Radar for each night: no_signs, minor_signs or major_signs that the " +
+        'body is under strain, as when getting sick. Compares skin temperature, respiratory rate, resting ' +
+        'heart rate and HRV with the previous 30 nights, and weighs signs that last more than one night. ' +
+        "This is an approximation, not Oura's own result: alcohol, travel, late meals, hard training and " +
+        'the menstrual cycle move the same signals. Defaults to the last 7 days.',
+      inputSchema: z.object(range),
+      annotations: readOnly
+    },
+    async ({ start_date, end_date }) =>
+      safely(async () => {
+        const end = end_date ?? todayUtc()
+        const start = start_date ?? shiftDay(end, -6)
+        if (start > end) throw new Error('start_date is after end_date')
+        // The baseline for the first night reaches back baselineDays, and the trend uses the night before.
+        const sleep = (await fetchOura(props, 'sleep', shiftDay(start, -(RADAR_CONFIG.baselineDays + 1)), end)) as Rec[]
+        const nights = symptomRadar(sleep, start, end)
+        const count = (level: string) => nights.filter((n) => n.level === level).length
+        return {
+          about:
+            "Estimated from Oura's nightly data; Oura's own Symptom Radar model is not available in the API. " +
+            'z = how far a signal moved from your baseline in the direction seen with illness (1.5+ = flagged).',
+          summary: {
+            nights: nights.length,
+            major_signs: count('major_signs'),
+            minor_signs: count('minor_signs'),
+            no_signs: count('no_signs'),
+            not_enough_data: count('not_enough_data')
+          },
+          nights
+        }
+      })
   )
 
   return server
