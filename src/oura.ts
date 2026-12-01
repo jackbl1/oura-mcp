@@ -30,12 +30,13 @@ export type OuraProps = {
   sandbox?: boolean
 }
 
-type QueryStyle = 'date' | 'datetime' | 'none'
+type QueryStyle = 'date' | 'datetime' | 'paged' | 'none'
 
 // name -> [path, query style, description]
 //   date     -> start_date / end_date (YYYY-MM-DD)
 //   datetime -> start_datetime / end_datetime (ISO 8601)
-//   none     -> no date filter
+//   paged    -> no date filter, but a list that pages with next_token
+//   none     -> a single document, no date filter or paging
 export const ENDPOINTS: Record<string, [string, QueryStyle, string]> = {
   personal_info: ['personal_info', 'none', 'Age, weight, height, biological sex, email'],
   daily_sleep: ['daily_sleep', 'date', 'Daily sleep score and contributors'],
@@ -52,8 +53,10 @@ export const ENDPOINTS: Record<string, [string, QueryStyle, string]> = {
   workout: ['workout', 'date', 'Workouts: type, duration, calories, intensity'],
   session: ['session', 'date', 'Guided/unguided breathing and meditation sessions'],
   enhanced_tag: ['enhanced_tag', 'date', 'User-entered tags (caffeine, alcohol, etc.)'],
+  tag: ['tag', 'date', 'Older-style tags and free-text notes; tags made before enhanced tags may only appear here'],
   rest_mode_period: ['rest_mode_period', 'date', 'Rest mode periods'],
-  ring_configuration: ['ring_configuration', 'none', 'Ring hardware, color, size, firmware']
+  ring_configuration: ['ring_configuration', 'paged', 'Ring hardware, color, size, firmware'],
+  ring_battery_level: ['ring_battery_level', 'datetime', 'Time-series ring battery level and charging state']
 }
 
 export class OuraApiError extends Error {
@@ -178,15 +181,20 @@ export async function fetchOura(props: OuraProps, endpoint: string, start?: stri
   if (!spec) throw new Error(`Unknown data type '${endpoint}'. Options: ${Object.keys(ENDPOINTS).join(', ')}`)
   const [path, style] = spec
   if (style === 'none') return ouraGet(props, path, {})
+  if (style === 'paged') return fetchAllPages(props, path, {})
 
   const endDay = end ?? isoDate(new Date())
   const startDay = start ?? addDays(endDay, -7)
   // Oura's end bound is exclusive for some endpoints; +1 day makes `end` inclusive.
-  let params: Record<string, string> =
+  const params: Record<string, string> =
     style === 'date'
       ? { start_date: startDay, end_date: addDays(endDay, 1) }
       : { start_datetime: `${startDay}T00:00:00Z`, end_datetime: `${addDays(endDay, 1)}T00:00:00Z` }
+  return fetchAllPages(props, path, params)
+}
 
+async function fetchAllPages(props: OuraProps, path: string, firstParams: Record<string, string>) {
+  let params = firstParams
   const items: unknown[] = []
   for (;;) {
     const page = await ouraGet(props, path, params)

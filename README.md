@@ -24,7 +24,7 @@ One Worker is both an OAuth 2.1 authorization server and the MCP endpoint at `/m
 |---|---|
 | `get_daily_overview` | One row per day: sleep, readiness, activity, stress, resilience, SpO2, cardio age, VO2 max |
 | `get_sleep_sessions` | Detailed sleep periods (stages, HR, HRV, latency, efficiency), incl. naps |
-| `get_oura_data` | Any single data type; optional raw time series |
+| `get_oura_data` | Any single data type (incl. tags, ring configuration and battery level); optional raw time series |
 | `list_data_types` | Everything available |
 
 Dates are `YYYY-MM-DD`, inclusive, defaulting to the last 7 days (UTC).

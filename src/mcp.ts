@@ -49,6 +49,30 @@ function hourlyHeartrate(samples: Rec[]) {
   })
 }
 
+/** Collapse raw battery samples into hourly level range, last level and charging state. */
+function hourlyBattery(samples: Rec[]) {
+  const buckets = new Map<string, Rec[]>()
+  for (const s of samples) {
+    const hour = `${String(s.timestamp).slice(0, 13)}:00`
+    const list = buckets.get(hour) ?? []
+    list.push(s)
+    buckets.set(hour, list)
+  }
+  return [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([hour, rows]) => {
+    rows.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)))
+    const levels = rows.map((r) => Number(r.level))
+    return {
+      hour,
+      min_level: Math.min(...levels),
+      max_level: Math.max(...levels),
+      last_level: levels[levels.length - 1],
+      charging: rows.some((r) => r.charging === true),
+      in_charger: rows.some((r) => r.in_charger === true),
+      n: rows.length
+    }
+  })
+}
+
 function result(data: unknown) {
   const text = JSON.stringify(data, null, 1)
   if (text.length > MAX_RESULT_CHARS) {
@@ -104,7 +128,8 @@ function buildServer(props: OuraProps) {
         'data_type is one of the names from list_data_types. ' +
         'Set include_timeseries=true for raw per-interval samples (HRV, HR, sleep phases); ' +
         'they are large, so only request them for short ranges. ' +
-        'For heartrate, raw=false (default) returns hourly min/avg/max instead of every sample.',
+        'For heartrate, raw=false (default) returns hourly min/avg/max instead of every sample; ' +
+        'for ring_battery_level, it returns hourly level range, last level and charging state.',
       inputSchema: z.object({
         data_type: z.enum(Object.keys(ENDPOINTS) as [string, ...string[]]),
         ...range,
@@ -117,6 +142,7 @@ function buildServer(props: OuraProps) {
       safely(async () => {
         const data = await fetchOura(props, data_type, start_date, end_date)
         if (data_type === 'heartrate' && !raw) return hourlyHeartrate(data as Rec[])
+        if (data_type === 'ring_battery_level' && !raw) return hourlyBattery(data as Rec[])
         return include_timeseries ? data : stripTimeseries(data)
       })
   )
